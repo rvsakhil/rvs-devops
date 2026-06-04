@@ -1,0 +1,97 @@
+name: WordPress CI/CD
+
+on:
+  push:
+    branches:
+      - staging
+      - master
+
+jobs:
+  ci:
+    name: Run CI Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.3
+
+      - name: Show PHP Version
+        run: php -v
+
+      - name: Run PHP Syntax Validation
+        run: |
+          find wp-content/themes wp-content/plugins \
+          -type f \
+          -name "*.php" \
+          ! -path "*/cache/*" \
+          ! -path "*/uploads/*" \
+          ! -path "*/backup/*" \
+          ! -path "*/backups/*" \
+          -exec php -l {} \;
+
+  deploy-staging:
+    name: Deploy to Staging
+    if: github.ref == 'refs/heads/staging'
+    needs: ci
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to Staging Server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          port: ${{ secrets.STAGING_PORT }}
+          script: |
+            cd ${{ secrets.STAGING_PATH }}
+
+            echo "Moving to website directory..."
+            pwd
+
+            echo "Resetting local changes..."
+            git reset --hard
+
+            echo "Pulling latest code..."
+            git pull origin staging
+
+            echo "Restarting PHP-FPM..."
+            sudo systemctl restart php8.1-fpm
+
+            echo "Staging deployment completed successfully"
+
+  deploy-live:
+    name: Deploy to Live
+    if: github.ref == 'refs/heads/master'
+    needs: ci
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy to Live Server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.LIVE_HOST }}
+          username: ${{ secrets.LIVE_USER }}
+          key: ${{ secrets.LIVE_SSH_KEY }}
+          port: ${{ secrets.LIVE_PORT }}
+          script: |
+            cd ${{ secrets.LIVE_PATH }}
+
+            echo "Moving to website directory..."
+            pwd
+
+            echo "Resetting local changes..."
+            git reset --hard
+
+            echo "Pulling latest code..."
+            git pull origin master
+
+            echo "Restarting PHP-FPM..."
+            sudo systemctl restart php8.1-fpm
+
+            echo "Live deployment completed successfully"
